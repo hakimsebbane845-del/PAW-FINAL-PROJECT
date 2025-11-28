@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Professeur</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<style>
+body{font-family:Inter,system-ui,Arial;margin:0;padding:16px;background:#f7f7f8;color:#111}
+.card{max-width:820px;margin:0 auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px}
+.row{display:flex;gap:8px;margin-top:12px}
+input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #d1d5db}
+button{background:#111;color:#fff;border:none}
+.list{margin-top:16px}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>Espace Professeur</h1>
+<div id="auth"></div>
+<div id="content" style="display:none">
+<p id="welcome"></p>
+<div class="list" id="sessions"><a href="/teacher/session.html">Session d’assiduité</a></div>
+</div>
+</div>
+<script>
+function renderLogin(){
+  $('#auth').html('<div class="row"><input id="email" type="email" placeholder="Email"><input id="password" type="password" placeholder="Mot de passe"><button id="login">Se connecter</button></div>');
+  $('#login').on('click',function(){
+    $.ajax({url:'/api/login.php',method:'POST',contentType:'application/json',data:JSON.stringify({email:$('#email').val(),password:$('#password').val()})})
+      .done(function(r){ init(); })
+      .fail(function(){ alert('Connexion échouée'); });
+  });
+}
+function init(){
+  $.get('/api/me.php')
+    .done(function(r){
+      if(r.user && r.user.role==='teacher'){
+        $('#auth').hide();
+        $('#content').show();
+        $('#welcome').text('Bienvenue, '+r.user.name);
+        $('#sessions').html('<p>Vos sessions apparaîtront ici.</p>');
+      } else { renderLogin(); }
+    })
+    .fail(function(){ renderLogin(); });
+}
+init();
+</script>
+</body>
+</html>

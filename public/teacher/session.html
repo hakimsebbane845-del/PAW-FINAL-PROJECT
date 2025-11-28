@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session - Professeur</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<style>
+body{font-family:Inter,system-ui,Arial;margin:0;padding:16px;background:#f7f7f8;color:#111}
+.wrap{max-width:980px;margin:0 auto}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+select,input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #d1d5db}
+button{background:#111;color:#fff;border:none}
+.panel{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin-top:12px}
+.table{width:100%;border-collapse:collapse;margin-top:12px}
+.table th,.table td{border:1px solid #e5e7eb;padding:8px;text-align:left}
+.badge{display:inline-block;padding:4px 8px;border-radius:999px;background:#eef}
+.controls{display:flex;gap:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Session d’assiduité</h1>
+<div id="auth"></div>
+<div id="content" style="display:none">
+  <div class="panel">
+    <div class="row">
+      <select id="course"></select>
+      <select id="group"></select>
+      <button id="open">Ouvrir session du jour</button>
+      <button id="close" disabled>Fermer session</button>
+    </div>
+    <div id="sessionInfo" style="margin-top:8px"></div>
+  </div>
+  <div class="panel">
+    <h3>Liste des étudiants</h3>
+    <table class="table">
+      <thead><tr><th>UID</th><th>Nom</th><th>Statut</th><th>Actions</th></tr></thead>
+      <tbody id="students"></tbody>
+    </table>
+  </div>
+ </div>
+</div>
+<script>
+let me=null, sessionId=null;
+function renderLogin(){
+  $('#auth').html('<div class="row"><input id="email" type="email" placeholder="Email"><input id="password" type="password" placeholder="Mot de passe"><button id="login">Se connecter</button></div>');
+  $('#login').on('click',function(){
+    $.ajax({url:'/api/login.php',method:'POST',contentType:'application/json',data:JSON.stringify({email:$('#email').val(),password:$('#password').val()})})
+      .done(function(){ init(); })
+      .fail(function(){ alert('Connexion échouée'); });
+  });
+}
+function init(){
+  $.get('/api/me.php')
+    .done(function(r){
+      if(!r.user||r.user.role!=='teacher'){ renderLogin(); return; }
+      me=r.user; $('#auth').hide(); $('#content').show();
+      loadCourses();
+    })
+    .fail(function(){ renderLogin(); });
+}
+function loadCourses(){
+  $.get('/api/courses.php',{teacher_id:me.id}).done(function(r){
+    const $c=$('#course'); $c.empty();
+    r.courses.forEach(x=> $c.append('<option value="'+x.id+'">'+x.code+' — '+x.title+'</option>'));
+    loadGroups();
+  });
+}
+function loadGroups(){
+  const courseId=$('#course').val();
+  $.get('/api/groups.php',{course_id:courseId}).done(function(r){
+    const $g=$('#group'); $g.empty();
+    r.groups.forEach(x=> $g.append('<option value="'+x.id+'">'+x.name+'</option>'));
+    loadTodaySession();
+    loadStudents();
+  });
+}
+function loadTodaySession(){
+  const groupId=$('#group').val();
+  $.get('/api/sessions.php',{group_id:groupId}).done(function(r){
+    const today=new Date().toISOString().slice(0,10);
+    const s=r.sessions.find(x=>x.date===today && x.status==='open');
+    if(s){ sessionId=s.id; $('#sessionInfo').html('<span class="badge">Session ouverte ('+s.date+')</span>'); $('#close').prop('disabled',false); }
+    else { sessionId=null; $('#sessionInfo').html('<span class="badge">Aucune session ouverte</span>'); $('#close').prop('disabled',true); }
+  });
+}
+function loadStudents(){
+  const groupId=$('#group').val();
+  $.get('/api/enrollments.php',{group_id:groupId}).done(function(r){
+    const $s=$('#students'); $s.empty();
+    r.enrollments.forEach(x=>{
+      const row='<tr data-student="'+x.student_id+'"><td>'+x.uid+'</td><td>'+x.name+'</td><td class="status">-</td><td class="controls">'
+        +'<button class="present">Présent</button>'
+        +'<button class="absent">Absent</button>'
+        +'<button class="late">En retard</button>'
+        +'</td></tr>';
+      $s.append(row);
+    });
+    if(sessionId){ refreshAttendance(); }
+  });
+}
+function refreshAttendance(){
+  $.get('/api/attendance.php',{session_id:sessionId}).done(function(r){
+    r.attendance.forEach(a=>{
+      const $row=$('tr[data-student="'+a.student_id+'"]');
+      $row.find('.status').text(a.status);
+    });
+  });
+}
+$('#course').on('change', function(){ loadGroups(); });
+$('#group').on('change', function(){ loadTodaySession(); loadStudents(); });
+$('#open').on('click', function(){
+  $.ajax({url:'/api/sessions.php',method:'POST',contentType:'application/json',data:JSON.stringify({group_id:$('#group').val()})})
+    .done(function(r){ sessionId=r.id; loadTodaySession(); refreshAttendance(); $('#close').prop('disabled',false); })
+    .fail(function(){ alert('Ouverture échouée'); });
+});
+$('#close').on('click', function(){
+  if(!sessionId) return;
+  $.ajax({url:'/api/sessions.php?id='+sessionId,method:'PUT'})
+    .done(function(){ sessionId=null; loadTodaySession(); })
+    .fail(function(){ alert('Fermeture échouée'); });
+});
+$(document).on('click','.present,.absent,.late', function(){
+  if(!sessionId){ alert('Ouvrez d’abord la session'); return; }
+  const $tr=$(this).closest('tr');
+  const studentId=$tr.data('student');
+  const status=$(this).hasClass('present')?'present':$(this).hasClass('absent')?'absent':'late';
+  $.ajax({url:'/api/attendance.php',method:'POST',contentType:'application/json',data:JSON.stringify({session_id:sessionId,student_id:studentId,status})})
+    .done(function(){ $tr.find('.status').text(status); })
+    .fail(function(){ alert('Échec de marquage'); });
+});
+init();
+</script>
+</body>
+</html>
+
